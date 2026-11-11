@@ -4390,6 +4390,10 @@ Definition Load128_of_idx {opts : symbolic_options_computed_opt} {descr:descript
 Definition Load256_of_idx {opts : symbolic_options_computed_opt} {descr:description} {sa : AddressSize} (addr : idx) : M idx :=
   Load_of_idx 4 addr.
 
+(* 512-bit load from an already-computed address idx: 8x Load64 + set_slice chain *)
+Definition Load512_of_idx {opts : symbolic_options_computed_opt} {descr:description} {sa : AddressSize} (addr : idx) : M idx :=
+  Load_of_idx 8 addr.
+
 (* Store (n * 64) bits starting at addr, given a single (n*64)-bit idx v.
    Slices v into n 64-bit chunks and issues sequential Store64s at
    addr, addr+8, ..., addr+8*(n-1). *)
@@ -4411,6 +4415,10 @@ Definition Store128_of_idx {opts : symbolic_options_computed_opt} {descr:descrip
 Definition Store256_of_idx {opts : symbolic_options_computed_opt} {descr:description} {sa : AddressSize} (addr v : idx) : M unit :=
   Store_of_idx 4 addr v.
 
+(* 512-bit store to an already-computed address idx: 8x Store64 of 64-bit slices *)
+Definition Store512_of_idx {opts : symbolic_options_computed_opt} {descr:description} {sa : AddressSize} (addr v : idx) : M unit :=
+  Store_of_idx 8 addr v.
+
 Definition Load {opts : symbolic_options_computed_opt} {descr:description} 
   {s : OperationSize} {sa : AddressSize} (a : MEM) : M idx :=
   let sz := Syntax.operand_size a s in
@@ -4422,6 +4430,8 @@ Definition Load {opts : symbolic_options_computed_opt} {descr:description}
     Load128_of_idx addr
   else if (sz =? 256)%N then
     Load256_of_idx addr
+  else if (sz =? 512)%N then
+    Load512_of_idx addr
   else err (error.unsupported_memory_access_size sz).
 
 (* Currently unused, but was here originally and might be needed in future. Commented out until a caller needs it; at that point, refactor to mirror Load_of_idx / Store_of_idx. *)
@@ -4472,6 +4482,8 @@ Definition Store {opts : symbolic_options_computed_opt} {descr:description}
     Store128_of_idx addr v
   else if (sz =? 256)%N then
     Store256_of_idx addr v
+  else if (sz =? 512)%N then
+    Store512_of_idx addr v
   else err (error.unsupported_memory_access_size sz).
 
 (* note: this could totally just handle truncation of constants if semanics handled it *)

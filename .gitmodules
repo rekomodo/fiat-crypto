@@ -11,3 +11,6 @@
 [submodule "rupicola"]
 	path = rupicola
 	url = https://github.com/mit-plv/rupicola.git
+[submodule "test-avx/crypt8pt"]
+	path = test-avx/crypt8pt
+	url = git@bitbucket.org:yval/cryp8pt.git

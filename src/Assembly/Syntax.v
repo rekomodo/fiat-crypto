@@ -39,6 +39,8 @@ Inductive VREG :=
 | xmm8 | xmm9 | xmm10 | xmm11 | xmm12 | xmm13 | xmm14 | xmm15
 | ymm0 | ymm1 | ymm2 | ymm3 | ymm4 | ymm5 | ymm6 | ymm7
 | ymm8 | ymm9 | ymm10 | ymm11 | ymm12 | ymm13 | ymm14 | ymm15
+| zmm0 | zmm1 | zmm2 | zmm3 | zmm4 | zmm5 | zmm6 | zmm7
+| zmm8 | zmm9 | zmm10 | zmm11 | zmm12 | zmm13 | zmm14 | zmm15
 .
 
 Derive VREG_Listable SuchThat (@FinitelyListable VREG VREG_Listable) As VREG_FinitelyListable.
@@ -392,6 +394,9 @@ Definition vreg_size (vr : VREG) : N :=
   | ymm0 | ymm1 | ymm2 | ymm3 | ymm4 | ymm5 | ymm6 | ymm7
   | ymm8 | ymm9 | ymm10 | ymm11 | ymm12 | ymm13 | ymm14 | ymm15
     => 256
+  | zmm0 | zmm1 | zmm2 | zmm3 | zmm4 | zmm5 | zmm6 | zmm7
+  | zmm8 | zmm9 | zmm10 | zmm11 | zmm12 | zmm13 | zmm14 | zmm15
+    => 512 
   end.
 
 Definition reg_size (r : REG) : N :=
@@ -479,14 +484,22 @@ Definition widest_sreg_of (sr : SREG) : SREG :=
   end.
 Definition widest_vreg_of (vr : VREG) : VREG :=
   match vr with
-  | xmm0 => ymm0 | xmm1 => ymm1 | xmm2 => ymm2 | xmm3 => ymm3
-  | xmm4 => ymm4 | xmm5 => ymm5 | xmm6 => ymm6 | xmm7 => ymm7
-  | xmm8 => ymm8 | xmm9 => ymm9 | xmm10 => ymm10 | xmm11 => ymm11
-  | xmm12 => ymm12 | xmm13 => ymm13 | xmm14 => ymm14 | xmm15 => ymm15
-  | ymm0 => ymm0 | ymm1 => ymm1 | ymm2 => ymm2 | ymm3 => ymm3
-  | ymm4 => ymm4 | ymm5 => ymm5 | ymm6 => ymm6 | ymm7 => ymm7
-  | ymm8 => ymm8 | ymm9 => ymm9 | ymm10 => ymm10 | ymm11 => ymm11
-  | ymm12 => ymm12 | ymm13 => ymm13 | ymm14 => ymm14 | ymm15 => ymm15
+  | xmm0 | ymm0 | zmm0 => zmm0
+  | xmm1 | ymm1 | zmm1 => zmm1
+  | xmm2 | ymm2 | zmm2 => zmm2
+  | xmm3 | ymm3 | zmm3 => zmm3
+  | xmm4 | ymm4 | zmm4 => zmm4
+  | xmm5 | ymm5 | zmm5 => zmm5
+  | xmm6 | ymm6 | zmm6 => zmm6
+  | xmm7 | ymm7 | zmm7 => zmm7
+  | xmm8 | ymm8 | zmm8 => zmm8
+  | xmm9 | ymm9 | zmm9 => zmm9
+  | xmm10 | ymm10 | zmm10 => zmm10
+  | xmm11 | ymm11 | zmm11 => zmm11
+  | xmm12 | ymm12 | zmm12 => zmm12
+  | xmm13 | ymm13 | zmm13 => zmm13
+  | xmm14 | ymm14 | zmm14 => zmm14
+  | xmm15 | ymm15 | zmm15 => zmm15
   end.
 
 Definition widest_register_of (r : REG) : REG :=

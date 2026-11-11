@@ -4,6 +4,7 @@ avx-ymm-add	ymm	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 
 avx-xmm-sub	xmm	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 19	sub	test-avx/simple_avx_sub.asm
 avx-ymm-sub	ymm	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 19	sub	test-avx/simple_avx_sub_ymm.asm
 batch-avx-add	batch	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 19	batch_add	test-avx/batch_avx_add.asm
+batch-avx-add-zmm	zmm	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 19	batch_add	test-avx/batch_avx_add_zmm.asm
 batch-avx-sub	batch	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 19	batch_sub	test-avx/batch_avx_sub.asm
 batch-carry-mul	batch	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 19	batch_carry_mul	test-avx/batch_scalar_carry_mul.asm	--no-wide-int --shiftr-avoid-uint1 --tight-bounds-mul-by 1.000001
 batch-scalar-carry	batch	src/ExtractionOCaml/unsaturated_solinas	25519	64	(auto)	2^255 - 19	batch_carry	test-avx/batch_scalar_carry.asm	--shiftr-avoid-uint1 --tight-bounds-mul-by 1.000001

@@ -356,15 +356,15 @@ Proof using Type.
     unfold R_reg in HR; destruct HR. apply H; reflexivity.
     exfalso.                                                  
     apply nth_error_None in Hwr.                                                              
-    assert (length widest_registers = 100)%nat by reflexivity.                                                         
-    assert (N.to_nat ri < length (Tuple.to_list 100 m))%nat
+    assert (Hbound : (N.to_nat ri < length (Tuple.to_list _ m))%nat)
       by (eapply nth_error_Some; congruence).
-    rewrite Tuple.length_to_list in *.          
+    rewrite Tuple.length_to_list in Hbound.
+    change (N.to_nat ri < length widest_registers)%nat in Hbound.          
     lia. 
   - (* None — contradicts Hs via equal lengths *)
     exfalso.                                                                                                         
     apply nth_error_None in Hm.
-    assert (N.to_nat ri < length (Tuple.to_list 100 s))%nat                                                            
+    assert (N.to_nat ri < length (Tuple.to_list _ s))%nat                                                            
     by (eapply nth_error_Some; congruence).
     rewrite !Tuple.length_to_list in *.                                                                                
     lia.                                                                                                                          
@@ -972,6 +972,21 @@ Proof using Type.
   eapply LoadN_R with (n := 4%nat) in H; eauto.
 Qed.
 
+(* 512-bit load corollary *)
+Corollary Load512_R {opts : symbolic_options_computed_opt} {descr:description} {sa : AddressSize}
+  (Hsa : sa = 64%N)
+  s m (HR : R s m) (addr : idx)
+  va (Ha : eval s addr va)
+  i s' (H: Load512_of_idx addr s = Success (i, s'))
+  : R s' m /\ s :< s' /\
+    exists v, eval s' i v /\
+              get_mem m va 64 = Some v /\
+              v = Z.land v (Z.ones 512).
+Proof using Type.
+  cbv [Load512_of_idx] in H.
+  eapply LoadN_R with (n := 8%nat) in H; eauto.
+Qed.
+
 Lemma Load_R {opts : symbolic_options_computed_opt} {descr:description}
   {sz : OperationSize} {sa : AddressSize} (Hsa : sa = 64%N)
   s m (HR : R s m) a i s'
@@ -1015,6 +1030,14 @@ Proof.
     split; [exact Hs'|]. split; [solve_subsumed|].
     exists v. split; [exact Heval_v|].
     rewrite H3, E1.
+    exact Hget_v.
+  }
+  { (* 512 bit case *)
+    eapply Load512_R in H; try eassumption; try lia; [].
+    destruct H as (Hs' & Hls' & v & Heval_v & Hget_v & Hv_bd).
+    split; [exact Hs'|]. split; [solve_subsumed|].
+    exists v. split; [exact Heval_v|].
+    rewrite H3, E2.
     exact Hget_v.
   }
 Qed.
@@ -1714,6 +1737,17 @@ Proof using Type.
 Qed.
 
 
+(* 512-bit store corollary *)
+Corollary R_Store512_of_idx {opts : symbolic_options_computed_opt} {descr:description}
+  {sa : AddressSize} (Hsa : sa = 64%N)
+  s m (HR : R s m) (addr : idx) va (Ha : eval s addr va)
+  (i : idx) v (Hv : eval s i v)
+  _tt s' (H : Store512_of_idx addr i s = Success (_tt, s'))
+  : exists m', SetMem m va 64%nat v = Some m' /\ R s' m' /\ s :< s'.
+Proof using Type.
+  cbv [Store512_of_idx] in H. eapply R_Store_of_idx with (n := 8%nat); eauto. lia.
+Qed.
+
 Lemma R_Store {opts : symbolic_options_computed_opt} {descr:description}
   {sz : OperationSize} {sa : AddressSize} (Hsa : sa = 64%N)
   s m (HR : R s m) a i _tt s'
@@ -1766,6 +1800,13 @@ Proof.
     destruct H as (m' & Hset & HR' & Hsub').
     exists m'. split; [|split; [exact HR'|solve_subsumed]].
     rewrite H3, E1. exact Hset.
+    { eauto. }
+  }
+  { (* 512-bit case *)
+    eapply R_Store512_of_idx in H; try eassumption; try lia.
+    destruct H as (m' & Hset & HR' & Hsub').
+    exists m'. split; [|split; [exact HR'|solve_subsumed]].
+    rewrite H3, E2. exact Hset.
     { eauto. }
   }
 Qed.
@@ -2760,9 +2801,14 @@ Ltac destr_expr_beq :=
   | H : context [expr_beq ?a ?b] |- _ => destr.destr (expr_beq a b)
   end.
 
+Definition supported_size (n : N) : Prop :=
+  (n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/
+   n = 128 \/ n = 256 \/ n = 512)%N.
+
 Lemma standalone_operand_size_cases o n : standalone_operand_size o = Some n ->
-  (n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/ n = 128 \/ n = 256)%N.
+  supported_size n.
 Proof using Type.
+   unfold supported_size.
    destruct o; cbn; try congruence.
    { destruct r as [sr | vr].
     - destruct sr; cbn; inversion 1; subst; eauto.
@@ -2772,8 +2818,9 @@ Proof using Type.
 Qed.
 
 Lemma opcode_size_cases o n : opcode_size o = Some n ->
-  ((o = clc /\ n = 1) \/ n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/ n = 128 \/ n = 256)%N.
+  ((o = clc /\ n = 1) \/ supported_size n)%N.
 Proof using Type.
+  unfold supported_size.
   destruct o; cbn; intros; Option.inversion_option; repeat (eauto; right).
 Qed.
 
@@ -2781,7 +2828,7 @@ Lemma lift_map_standalone_operand_size_cases_Forall args ls
       (H : Crypto.Util.OptionList.Option.List.lift
              (map standalone_operand_size args) =
              Some ls)
-      (P := fun n => (n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/ n = 128 \/ n = 256)%N)
+      (P := supported_size)
   : Forall P ls.
 Proof using Type.
   revert ls H; induction args as [|x xs IH]; intros; cbn in *; cbv [Crypto.Util.Option.bind] in *; break_match_hyps; repeat Option.inversion_option; subst; try now constructor.
@@ -2794,7 +2841,7 @@ Lemma lift_map_standalone_operand_size_cases_fold_right args x xs f init
       (H : Crypto.Util.OptionList.Option.List.lift
              (map standalone_operand_size args) =
              Some (x :: xs))
-      (P := fun n => (n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/ n = 128 \/ n = 256)%N)
+      (P := supported_size)
       (Hf : forall a b, P a -> (b = init \/ P b) -> P (f a b))
       (n := fold_right f init (x :: xs))
   : P n.
@@ -2810,7 +2857,7 @@ Lemma map_id_map_standalone_operand_size_cases_Forall args ls
       (H : Crypto.Util.OptionList.Option.List.map id
              (map standalone_operand_size args) =
              ls)
-      (P := fun n => (n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/ n = 128 \/ n = 256)%N)
+      (P := supported_size)
   : Forall P ls.
 Proof using Type.
   subst.
@@ -2823,7 +2870,7 @@ Lemma map_id_map_standalone_operand_size_cases_fold_right args x xs f init
       (H : Crypto.Util.OptionList.Option.List.map id
              (map standalone_operand_size args) =
              x :: xs)
-      (P := fun n => (n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/ n = 128 \/ n = 256)%N)
+      (P := supported_size)
       (Hf : forall a b, P a -> (b = init \/ P b) -> P (f a b))
       (n := fold_right f init (x :: xs))
   : P n.
@@ -2836,13 +2883,14 @@ Proof using Type.
 Qed.
 
 Lemma operation_size_cases i n : Syntax.operation_size i = Some n ->
-  (((exists prefix ls, i = Build_NormalInstruction prefix Syntax.clc ls) /\ n = 1) \/ (n = 8 \/ n = 16 \/ n = 32 \/ n = 64 \/ n = 128 \/ n = 256))%N.
+  (((exists prefix ls, i = Build_NormalInstruction prefix Syntax.clc ls) /\ n = 1) \/ (supported_size n))%N.
 Proof using Type.
   clear G.
   intuition idtac; DestructHead.destruct_head'_ex; subst; cbn in *.
   cbv [Syntax.operation_size] in H.
   break_match_hyps; Option.inversion_option; subst.
-  all: repeat first [ progress destruct_head'_or
+  all: repeat first [ progress unfold supported_size in *
+                    | progress destruct_head'_or
                     | progress destruct_head'_and
                     | progress subst
                     | solve [ eauto ]
@@ -2860,7 +2908,8 @@ Qed.
 Ltac pose_operation_size_cases :=
   match goal with
   | H : Syntax.operation_size _ = Some _ |- _ =>
-      unique pose proof (operation_size_cases _ _ H)
+      unique pose proof (operation_size_cases _ _ H);
+      unfold supported_size in *
   end.
 
 Ltac invert_eval :=
