@@ -225,6 +225,7 @@ Inductive OpCode :=
 | vpaddd
 | vpsubd
 | vmovdqu   (* Vector move double quadword unaligned *)
+| vmovdqa64
 | vzeroupper (* Zero upper 128 bits of all YMM registers *)
 | vpbroadcastq (* Broadcast 64-bit value to all lanes *)
 | vpblendd (* Blend packed dwords using immediate mask *)
@@ -334,6 +335,7 @@ Definition accesssize_of_declaration (opc : OpCode) : option AccessSize :=
   | vpaddd
   | vpsubd
   | vmovdqu
+  | vmovdqa64
   | vzeroupper
   | vpbroadcastq
   | vpblendd

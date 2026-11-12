@@ -434,7 +434,8 @@ Module Export Options.
     ; asm_node_reveal_depth : node_reveal_depth_opt
     }.
 
-  Definition default_node_reveal_depth := 6%nat.
+  (* Increased to deal with set_slice nesting from 8 lane register *)
+  Definition default_node_reveal_depth := 10%nat.
 
   (* This holds the list of computed options, which are passed around between methods *)
   Class symbolic_options_computed_opt :=
@@ -4691,7 +4692,7 @@ Definition SymexNormalInstruction {opts : symbolic_options_computed_opt} {descr:
   let s : OperationSize := s in
   let resize_reg r := some_or (fun _ => reg_of_index_and_shift_and_bitcount_opt (reg_index r, 0%N (* offset *), s)) (fun _ => error.unimplemented_instruction instr) in
   match instr.(Syntax.op), instr.(args) with
-  | (mov | movzx | movabs | movdqa | movdqu | movq | movd | movups | vmovdqu), [dst; src] => (* Note: unbundle when switching from N to Z *)
+  | (mov | movzx | movabs | movdqa | movdqu | movq | movd | movups | vmovdqu | vmovdqa64), [dst; src] => (* Note: unbundle when switching from N to Z *)
     v <- GetOperand src;
     SetOperand dst v
 
