@@ -229,6 +229,7 @@ Inductive OpCode :=
 | vzeroupper (* Zero upper 128 bits of all YMM registers *)
 | vpbroadcastq (* Broadcast 64-bit value to all lanes *)
 | vpblendd (* Blend packed dwords using immediate mask *)
+| vpmadd52huq (* Multiply low unsigned 52-bit values and accumulate high product *)
 | vpmadd52luq (* Multiply low unsigned 52-bit values and accumulate low product *)
 | vpmuludq    (* Vector packed multiply unsigned dword to qword *)
 | vpsrlq      (* Vector packed shift right logical quadword *)
@@ -342,6 +343,7 @@ Definition accesssize_of_declaration (opc : OpCode) : option AccessSize :=
   | vzeroupper
   | vpbroadcastq
   | vpblendd
+  | vpmadd52huq
   | vpmadd52luq
   | vpmuludq
   | vpsrlq

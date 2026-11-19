@@ -4652,6 +4652,22 @@ Fixpoint muludq_aux {opts : symbolic_options_computed_opt} {descr : description}
     muludq_aux v1 v2 (S lane_idx) n lane_width new_acc
   end.
 
+(* Keep the full product until its high 52 bits have been extracted. *)
+Fixpoint mul52hi_aux {opts : symbolic_options_computed_opt} {descr : description}
+  (v1 v2 : idx) (lane_idx num_remaining : nat) (acc : idx) : M idx :=
+  match num_remaining with
+  | O => ret acc
+  | S n =>
+    a <- extract_lane v1 lane_idx 64;
+    b <- extract_lane v2 lane_idx 64;
+    a_lo <- App (slice 0 52, [a]);
+    b_lo <- App (slice 0 52, [b]);
+    product <- App (mulZ, [a_lo; b_lo]);
+    hi <- App (slice 52 52, [product]);
+    new_acc <- insert_lane acc hi lane_idx 64;
+    mul52hi_aux v1 v2 (S lane_idx) n new_acc
+  end.
+
 (* Vector shift by immediate: apply shift_op per lane with shared shift amount *)
 Fixpoint vector_shift_imm_aux {opts : symbolic_options_computed_opt} {descr : description}
   (v shift_amt : idx) (shift_op : op) (lane_idx num_remaining : nat)
@@ -4753,6 +4769,16 @@ Definition SymexNormalInstruction {opts : symbolic_options_computed_opt} {descr:
 		let num_dwords := N.to_nat (s / 32)%N in
     zero <- App (const 0, []);
     result <- SymbolicVector.blend_aux v1 v2 mask 0 num_dwords 32%N zero;
+    SetOperand dst result
+
+  | vpmadd52huq, [dst; src1; src2] =>
+    let num_lanes := N.to_nat (s / 64)%N in
+    old_dst <- GetOperand dst;
+    v1 <- GetOperand src1;
+    v2 <- GetOperand src2;
+    zero <- App (const 0, []);
+    products <- SymbolicVector.mul52hi_aux v1 v2 0 num_lanes zero;
+    result <- SymbolicVector.vector_binop_aux old_dst products (add 64) 0 num_lanes 64 zero;
     SetOperand dst result
 
   | vpmadd52luq, [dst; src1; src2] =>

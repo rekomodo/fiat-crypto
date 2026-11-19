@@ -368,6 +368,18 @@ Definition DenoteNormalInstruction (st : machine_state) (instr : NormalInstructi
     imm <- DenoteOperand sa s st imm_arg;
     let result := SemanticVector.blend v1 v2 imm (N.to_nat (N.div s 32)) 32 in
     SetOperand sa s st dst result
+  | vpmadd52huq, [dst; src1; src2] =>
+    old_dst <- DenoteOperand sa s st dst;
+    v1 <- DenoteOperand sa s st src1;
+    v2 <- DenoteOperand sa s st src2;
+    let num_lanes := N.to_nat (N.div s 64) in
+    let products := SemanticVector.vector_binop_aux v1 v2
+      (fun a b => Z.land (Z.shiftr
+        (Z.land a (Z.ones 52) * Z.land b (Z.ones 52)) 52) (Z.ones 52))
+      0 num_lanes 64 in
+    let result := SemanticVector.vector_binop_aux old_dst products
+      (fun a b => Z.land (a + b) (Z.ones 64)) 0 num_lanes 64 in
+    SetOperand sa s st dst result
   | vpmadd52luq, [dst; src1; src2] =>
     old_dst <- DenoteOperand sa s st dst;
     v1 <- DenoteOperand sa s st src1;
@@ -617,6 +629,7 @@ Definition DenoteNormalInstruction (st : machine_state) (instr : NormalInstructi
  	| vpaddd, _
  	| vpsubd, _
 	| vpbroadcastq, _
+  | vpmadd52huq, _
   | vpmadd52luq, _
   | vpmuludq, _
  	| vpsrlq, _

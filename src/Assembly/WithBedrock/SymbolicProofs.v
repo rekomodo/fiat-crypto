@@ -2578,6 +2578,40 @@ Qed.
   }
   Qed.
   
+  Lemma mul52hi_aux_R {opts : symbolic_options_computed_opt} {descr : description}
+      s m (HR : R s m)
+      (i1 i2 : idx) (v1 v2 : Z)
+      (Hv1 : eval s i1 v1) (Hv2 : eval s i2 v2)
+      (lane_idx num_remaining : nat)
+      (acc : idx) (acc_val : Z) (Hacc : eval s acc acc_val)
+      (Hacc_hi : Z.shiftr acc_val (Z.of_nat lane_idx * 64) = 0)
+      res s'
+      (H : SymbolicVector.mul52hi_aux i1 i2 lane_idx num_remaining acc s = Success (res, s'))
+    : R s' m /\ s :< s' /\
+      eval s' res (Z.lor acc_val
+        (SemanticVector.vector_binop_aux v1 v2
+          (fun a b => Z.land (Z.shiftr
+            (Z.land a (Z.ones 52) * Z.land b (Z.ones 52)) 52) (Z.ones 52))
+          lane_idx num_remaining 64)).
+  Proof using Type.
+    revert lane_idx s HR acc acc_val Hacc Hacc_hi res s' H Hv1 Hv2.
+    induction num_remaining as [|n IH]; intros.
+    { simpl in *. cleanup. subst. solve_R_subgoals. }
+    { cbn [SymbolicVector.mul52hi_aux] in H.
+      repeat step_symex.
+      unfold SymbolicVector.extract_lane, SymbolicVector.insert_lane in *.
+      repeat (step_symex; try solve [repeat (econstructor; eauto 99 with nocore)]).
+      eapply IH in H as (HR1 & Hsub1 & Heval1); eauto 99 with nocore; normalize_NZ;
+        [| eapply acc_range_preserved; [lia | lia | exact Hacc_hi]].
+      rewrite set_slice_ldiff_lor in Heval1 by (lia || exact Hacc_hi).
+      cbn [SemanticVector.vector_binop_aux SemanticVector.make_lane
+           SemanticVector.extract_lane SemanticVector.insert_lane].
+      cbn [fold_right] in Heval1.
+      rewrite ?Z.mul_1_r, ?Z.shiftr_0_r in Heval1.
+      normalize_NZ. solve_R_subgoals.
+    }
+  Qed.
+
   Lemma vector_shift_imm_aux_R {opts : symbolic_options_computed_opt} {descr : description}
           s m (HR : R s m)
           (iv ishift : idx) (v shift_amt : Z)
@@ -2813,6 +2847,17 @@ Ltac step_muludq :=
 									result s' H)
 				as (HR & Hl & Heval); clear H
 	end.
+
+Ltac step_mul52hi :=
+  match goal with
+  | H : SymbolicVector.mul52hi_aux ?v1 ?v2 ?start ?n ?zero ?s = Success (?result, ?s') |- _ =>
+    let HR := fresh "HR" in let Hl := fresh "Hsub" in let Heval := fresh "Heval" in
+    destruct (mul52hi_aux_R s _ ltac:(eassumption)
+      v1 v2 _ _ ltac:(eauto 99 with nocore) ltac:(eauto 99 with nocore)
+      start n zero _ ltac:(eauto 99 with nocore) ltac:(reflexivity)
+      result s' H) as (HR & Hl & Heval); clear H;
+    rewrite Z.lor_0_l in Heval
+  end.
 
 Ltac step_vector_binop :=
   match goal with
@@ -3192,6 +3237,11 @@ Proof using Type.
   (* vpblendd *)
   Unshelve. all : match goal with H : context[Syntax.vpblendd] |- _ => idtac | _ => shelve end; shelve_unifiable.
   { step_blend. step_symex. cleanup. exists m0. solve_R_subgoals. }
+
+  (* vpmadd52huq *)
+  Unshelve. all: match goal with H : context[Syntax.vpmadd52huq] |- _ => idtac | _ => shelve end; shelve_unifiable.
+  { step_mul52hi. repeat step_symex. step_vector_binop.
+    step_symex. cleanup. exists m0. solve_R_subgoals. }
 
   (* vpmadd52luq *)
   Unshelve. all: match goal with H : context[Syntax.vpmadd52luq] |- _ => idtac | _ => shelve end; shelve_unifiable.
