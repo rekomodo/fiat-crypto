@@ -2695,6 +2695,19 @@ Qed.
   Lemma interprets_as_add s : interprets_as_binop (add s) (fun a b => Z.land (a + b) (Z.ones (Z.of_N s))).
     Proof. intros a b. cbn [interp_op fold_right]. rewrite Z.add_0_r. reflexivity. Qed.
 
+  (* Truncating the product also discards the upper source bits. *)
+  Lemma madd52_low_product a b :
+    Z.land (Z.land a (Z.ones 52) * Z.land b (Z.ones 52)) (Z.ones 52) =
+    Z.land (a * b) (Z.ones 52).
+  Proof.
+    rewrite !Z.land_ones by lia.
+    symmetry. apply Z.mul_mod. discriminate.
+  Qed.
+
+  Lemma interprets_as_mul s : interprets_as_binop (mul s) (fun a b => Z.land (a * b) (Z.ones (Z.of_N s))).
+    Proof. destruct s; intros a b; cbn [interp_op fold_right];
+      rewrite ?Z.mul_1_r, ?Z.land_0_r; reflexivity. Qed.
+
   Lemma interprets_as_sub s : interprets_as_binop (sub s) (fun a b => Z.land (a - b) (Z.ones (Z.of_N s))).
     Proof. intros a b. cbn [interp_op fold_right].  reflexivity. Qed. 
 
@@ -2800,6 +2813,22 @@ Ltac step_muludq :=
 									result s' H)
 				as (HR & Hl & Heval); clear H
 	end.
+
+Ltac step_vector_binop :=
+  match goal with
+  | H : SymbolicVector.vector_binop_aux ?v1 ?v2 ?op ?start ?n ?lw ?zero ?s = Success (?result, ?s') |- _ =>
+    let HR := fresh "HR" in let Hl := fresh "Hsub" in let Heval := fresh "Heval" in
+    let hop := lazymatch op with
+      | mul ?width => constr:(interprets_as_mul width)
+      | add ?width => constr:(interprets_as_add width)
+      end in
+    destruct (vector_binop_aux_R s _ ltac:(eassumption)
+      v1 v2 _ _ ltac:(eauto 99 with nocore) ltac:(eauto 99 with nocore)
+      op _ hop start n lw ltac:(lia)
+      zero _ ltac:(eauto 99 with nocore) ltac:(reflexivity)
+      result s' H) as (HR & Hl & Heval); clear H;
+    rewrite Z.lor_0_l in Heval
+  end.
 
 Ltac step_shift_imm :=
       match goal with
@@ -3163,6 +3192,11 @@ Proof using Type.
   (* vpblendd *)
   Unshelve. all : match goal with H : context[Syntax.vpblendd] |- _ => idtac | _ => shelve end; shelve_unifiable.
   { step_blend. step_symex. cleanup. exists m0. solve_R_subgoals. }
+
+  (* vpmadd52luq *)
+  Unshelve. all: match goal with H : context[Syntax.vpmadd52luq] |- _ => idtac | _ => shelve end; shelve_unifiable.
+  { step_vector_binop. repeat step_symex. step_vector_binop.
+    step_symex. cleanup. exists m0. solve_R_subgoals. }
 
   (* vpmuludq *)
   Unshelve. all : match goal with H : context[Syntax.vpmuludq] |- _ => idtac | _ => shelve end; shelve_unifiable.

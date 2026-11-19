@@ -4755,6 +4755,16 @@ Definition SymexNormalInstruction {opts : symbolic_options_computed_opt} {descr:
     result <- SymbolicVector.blend_aux v1 v2 mask 0 num_dwords 32%N zero;
     SetOperand dst result
 
+  | vpmadd52luq, [dst; src1; src2] =>
+    let num_lanes := N.to_nat (s / 64)%N in
+    old_dst <- GetOperand dst;
+    v1 <- GetOperand src1;
+    v2 <- GetOperand src2;
+    zero <- App (const 0, []);
+    products <- SymbolicVector.vector_binop_aux v1 v2 (mul 52) 0 num_lanes 64 zero;
+    result <- SymbolicVector.vector_binop_aux old_dst products (add 64) 0 num_lanes 64 zero;
+    SetOperand dst result
+
   | vpmuludq, [dst; src1; src2] => (* multiply low 32 bits of each 64-bit lane *)
     let num_lanes := N.to_nat (s / 64)%N in
  		 v1 <- GetOperand src1;
