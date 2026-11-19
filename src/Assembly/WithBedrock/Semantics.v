@@ -379,6 +379,18 @@ Definition DenoteNormalInstruction (st : machine_state) (instr : NormalInstructi
   | vpsllq, [dst; src; imm_arg] =>
     imm <- DenoteOperand sa s st imm_arg;
     SemanticVector.DenoteVectorUnaryOp sa s st dst src (fun v => Z.land (Z.shiftl v imm) (Z.ones 64)) (N.to_nat (N.div s 64)) 64
+  | vpshrdq, [dst; src1; src2; imm_arg] =>
+    imm <- DenoteOperand sa s st imm_arg;
+    let cnt := Z.land imm 63 in
+    SemanticVector.DenoteVectorBinOp sa s st dst src1 src2
+      (fun a b => Z.land (Z.lor (Z.shiftr a cnt) (Z.shiftl b (64 - cnt))) (Z.ones 64))
+      (N.to_nat (N.div s 64)) 64
+  | vpshldq, [dst; src1; src2; imm_arg] =>
+    imm <- DenoteOperand sa s st imm_arg;
+    let cnt := Z.land imm 63 in
+    SemanticVector.DenoteVectorBinOp sa s st dst src1 src2
+      (fun a b => Z.land (Z.lor (Z.shiftl a cnt) (Z.shiftr b (64 - cnt))) (Z.ones 64))
+      (N.to_nat (N.div s 64)) 64
   | vpunpcklqdq, [dst; src1; src2] =>
     v1 <- DenoteOperand sa s st src1;
     v2 <- DenoteOperand sa s st src2;
@@ -598,6 +610,8 @@ Definition DenoteNormalInstruction (st : machine_state) (instr : NormalInstructi
  	| vpmuludq, _
  	| vpsrlq, _
  	| vpsllq, _
+  | vpshrdq, _
+  | vpshldq, _
  	| vpunpcklqdq, _
  	| vpunpckhqdq, _
  	| vpextrq, _

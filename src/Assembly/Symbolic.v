@@ -4666,6 +4666,24 @@ Fixpoint vector_shift_imm_aux {opts : symbolic_options_computed_opt} {descr : de
     vector_shift_imm_aux v shift_amt shift_op (S lane_idx) n lane_width new_acc
   end.
 
+(* Double shifts combine corresponding lanes from two sources. *)
+Fixpoint vector_double_shift_imm_aux {opts : symbolic_options_computed_opt} {descr : description}
+  (v1 v2 cnt cnt' : idx) (shift_op other_shift_op : op)
+  (lane_idx num_remaining : nat) (lane_width : N) (acc : idx) : M idx :=
+  match num_remaining with
+  | O => ret acc
+  | S n =>
+    let offset := (N.of_nat lane_idx * lane_width)%N in
+    lane1 <- App (slice offset lane_width, [v1]);
+    lane2 <- App (slice offset lane_width, [v2]);
+    part1 <- App (shift_op, [lane1; cnt]);
+    part2 <- App (other_shift_op, [lane2; cnt']);
+    lane_val <- App (or lane_width, [part1; part2]);
+    new_acc <- App (set_slice offset lane_width, [acc; lane_val]);
+    vector_double_shift_imm_aux v1 v2 cnt cnt' shift_op other_shift_op
+      (S lane_idx) n lane_width new_acc
+  end.
+
 (* vpunpcklqdq: interleave low qwords from each 128-bit half *)
 Fixpoint unpcklqdq_aux {opts : symbolic_options_computed_opt} {descr : description}
   (v1 v2 : idx) (half_idx num_remaining : nat) (acc : idx) : M idx :=
@@ -4760,6 +4778,36 @@ Definition SymexNormalInstruction {opts : symbolic_options_computed_opt} {descr:
 		zero <- App (const 0, []);
 		result <- SymbolicVector.vector_shift_imm_aux v imm_idx (shl 64) 0 num_lanes 64%N zero;
 		SetOperand dst result
+
+  | vpshrdq, [dst; src1; src2; imm] =>
+    let num_lanes := N.to_nat (s / 64)%N in
+    v1 <- GetOperand src1;
+    v2 <- GetOperand src2;
+    imm_idx <- GetOperand imm;
+    mask <- App (const 63, []);
+    cnt <- App (andZ, [imm_idx; mask]);
+    width <- App (const 64, []);
+    neg_cnt <- App (negZ, [cnt]);
+    cnt' <- App (addZ, [width; neg_cnt]);
+    zero <- App (const 0, []);
+    result <- SymbolicVector.vector_double_shift_imm_aux
+      v1 v2 cnt cnt' (shr 64) (shl 64) 0 num_lanes 64%N zero;
+    SetOperand dst result
+
+  | vpshldq, [dst; src1; src2; imm] =>
+    let num_lanes := N.to_nat (s / 64)%N in
+    v1 <- GetOperand src1;
+    v2 <- GetOperand src2;
+    imm_idx <- GetOperand imm;
+    mask <- App (const 63, []);
+    cnt <- App (andZ, [imm_idx; mask]);
+    width <- App (const 64, []);
+    neg_cnt <- App (negZ, [cnt]);
+    cnt' <- App (addZ, [width; neg_cnt]);
+    zero <- App (const 0, []);
+    result <- SymbolicVector.vector_double_shift_imm_aux
+      v1 v2 cnt cnt' (shl 64) (shr 64) 0 num_lanes 64%N zero;
+    SetOperand dst result
 
   | vpunpcklqdq, [dst; src1; src2] =>
     v1 <- GetOperand src1;

@@ -232,6 +232,8 @@ Inductive OpCode :=
 | vpmuludq    (* Vector packed multiply unsigned dword to qword *)
 | vpsrlq      (* Vector packed shift right logical quadword *)
 | vpsllq      (* Vector packed shift left logical quadword *)
+| vpshrdq     (* Vector packed shift right concatenated quadword *)
+| vpshldq     (* Vector packed shift left concatenated quadword *)
 | vpunpcklqdq (* Unpack and interleave low quadwords *)
 | vpunpckhqdq (* Unpack and interleave high quadwords *)
 | vpextrq     (* Extract quadword from XMM register *)
@@ -342,6 +344,8 @@ Definition accesssize_of_declaration (opc : OpCode) : option AccessSize :=
   | vpmuludq
   | vpsrlq
   | vpsllq
+  | vpshrdq
+  | vpshldq
   | vpunpcklqdq
   | vpunpckhqdq
   | vpextrq

@@ -2612,6 +2612,56 @@ Qed.
       }
     Qed.
     			
+  Lemma vector_binop_aux_ext v1 v2 (f g : Z -> Z -> Z) lane_idx n width
+      (Hfg : forall a b, f a b = g a b) :
+    SemanticVector.vector_binop_aux v1 v2 f lane_idx n width =
+    SemanticVector.vector_binop_aux v1 v2 g lane_idx n width.
+  Proof.
+    revert lane_idx. induction n; intros; cbn [SemanticVector.vector_binop_aux].
+    - reflexivity.
+    - unfold SemanticVector.make_lane. rewrite Hfg, IHn. reflexivity.
+  Qed.
+
+  Lemma vector_double_shift_imm_aux_R {opts : symbolic_options_computed_opt} {descr : description}
+          s m (HR : R s m)
+          (i1 i2 icnt icnt' : idx) (v1 v2 cnt cnt' : Z)
+          (Hv1 : eval s i1 v1) (Hv2 : eval s i2 v2)
+          (Hcnt : eval s icnt cnt) (Hcnt' : eval s icnt' cnt')
+          (shift_op other_shift_op : op) (shift other_shift : Z -> Z -> Z)
+          (Hop : interprets_as_binop shift_op shift)
+          (Hother : interprets_as_binop other_shift_op other_shift)
+          (lane_idx num_remaining : nat)
+          (lane_width : N) (Hlw : (lane_width > 0)%N)
+          (acc : idx) (acc_val : Z) (Hacc : eval s acc acc_val)
+          (Hacc_hi : Z.shiftr acc_val (Z.of_nat lane_idx * Z.of_N lane_width) = 0)
+          res s'
+          (H : SymbolicVector.vector_double_shift_imm_aux
+                 i1 i2 icnt icnt' shift_op other_shift_op
+                 lane_idx num_remaining lane_width acc s = Success (res, s'))
+      : R s' m /\ s :< s' /\
+        eval s' res
+          (Z.lor acc_val
+            (SemanticVector.vector_binop_aux v1 v2
+              (fun a b => Z.land (Z.lor (shift a cnt) (other_shift b cnt'))
+                                (Z.ones (Z.of_N lane_width)))
+              lane_idx num_remaining (Z.of_N lane_width))).
+  Proof using Type.
+    revert lane_idx s HR acc acc_val Hacc Hacc_hi res s' H Hv1 Hv2 Hcnt Hcnt'.
+    induction num_remaining as [|n IH]; intros.
+    { simpl in *. cleanup. subst. solve_R_subgoals. }
+    { simpl in H. repeat (step_symex; try solve [repeat (econstructor; eauto 99 with nocore)]).
+      eapply IH in H as (HR1 & Hsub1 & Heval1); eauto 99 with nocore; normalize_NZ;
+        [| eapply acc_range_preserved; [lia | lia | exact Hacc_hi]].
+      rewrite set_slice_ldiff_lor in Heval1 by (lia || exact Hacc_hi).
+      simpl SemanticVector.vector_binop_aux.
+      unfold SemanticVector.make_lane, SemanticVector.extract_lane.
+      unfold SemanticVector.insert_lane.
+      cbn [fold_right] in Heval1.
+      normalize_NZ.
+      solve_R_subgoals.
+    }
+  Qed.
+
    Lemma unpcklqdq_aux_R {opts : symbolic_options_computed_opt} {descr : description}
           s m (HR : R s m)
           (i1 i2 : idx) (v1 v2 : Z)
@@ -2771,6 +2821,29 @@ Ltac step_shift_imm :=
             as (HR & Hl & Heval); clear H
       end.
       
+Ltac step_double_shift_imm :=
+  match goal with
+  | H : SymbolicVector.vector_double_shift_imm_aux
+          ?v1 ?v2 ?cnt ?cnt' ?sop ?other ?start ?n ?lw ?zero ?s =
+          Success (?result, ?s') |- _ =>
+    let HR := fresh "HR" in let Hl := fresh "Hsub" in let Heval := fresh "Heval" in
+    let hop := lazymatch sop with
+      | shr ?w => constr:(interprets_as_shr w)
+      | shl ?w => constr:(interprets_as_shl w)
+      end in
+    let hother := lazymatch other with
+      | shr ?w => constr:(interprets_as_shr w)
+      | shl ?w => constr:(interprets_as_shl w)
+      end in
+    destruct (vector_double_shift_imm_aux_R s _ ltac:(eassumption)
+      v1 v2 cnt cnt' _ _ _ _
+      ltac:(eauto 99 with nocore) ltac:(eauto 99 with nocore)
+      ltac:(eauto 99 with nocore) ltac:(eauto 99 with nocore)
+      sop other _ _ hop hother start n lw ltac:(lia)
+      zero _ ltac:(eauto 99 with nocore) ltac:(reflexivity)
+      result s' H) as (HR & Hl & Heval); clear H
+  end.
+
 Ltac step_unpcklqdq :=
       match goal with
       | H : SymbolicVector.unpcklqdq_aux ?v1 ?v2 ?start ?n ?zero ?s = Success
@@ -3102,6 +3175,32 @@ Proof using Type.
   				| _ => shelve end; shelve_unifiable.
     all: step_shift_imm; step_symex; cleanup; exists m0; unfold
   SemanticVector.DenoteVectorUnaryOp; rewrite Hv0; solve_R_subgoals.
+
+  (* vpshrdq *)
+  Unshelve. all: match goal with H : context[Syntax.vpshrdq] |- _ => idtac | _ => shelve end; shelve_unifiable.
+  all: step_double_shift_imm; step_symex; cleanup; exists m0;
+    unfold SemanticVector.DenoteVectorBinOp; rewrite Hv, Hv0;
+    cbn [Crypto.Util.Option.bind];
+    cbv [fold_right] in Hm0;
+    change (Z.of_N 64) with 64 in Hm0;
+    rewrite ?Z.land_m1_r, ?Z.add_0_r in Hm0;
+    solve_R_subgoals.
+  all: rewrite <- Hm0; f_equal; apply vector_binop_aux_ext; intros;
+    rewrite <- Z.land_lor_distr_l, <- Z.land_assoc, Z.land_diag;
+    reflexivity.
+
+  (* vpshldq *)
+  Unshelve. all: match goal with H : context[Syntax.vpshldq] |- _ => idtac | _ => shelve end; shelve_unifiable.
+  all: step_double_shift_imm; step_symex; cleanup; exists m0;
+    unfold SemanticVector.DenoteVectorBinOp; rewrite Hv, Hv0;
+    cbn [Crypto.Util.Option.bind];
+    cbv [fold_right] in Hm0;
+    change (Z.of_N 64) with 64 in Hm0;
+    rewrite ?Z.land_m1_r, ?Z.add_0_r in Hm0;
+    solve_R_subgoals.
+  all: rewrite <- Hm0; f_equal; apply vector_binop_aux_ext; intros;
+    rewrite <- Z.land_lor_distr_l, <- Z.land_assoc, Z.land_diag;
+    reflexivity.
 
   (* vpunpcklqdq *)
   Unshelve. all : match goal with H : context[Syntax.vpunpcklqdq] |- _ => idtac | _ => shelve end; shelve_unifiable.
