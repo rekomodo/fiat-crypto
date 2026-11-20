@@ -350,6 +350,7 @@ Module Export RewritePass.
     | sub_to_add_neg
     | truncate_small
     | unary_truncate
+    | reduce_width
     | xor_same
   .
   Definition rewrite_pass_beq (x y : rewrite_pass) : bool := if rewrite_pass_eq_dec x y then true else false.
@@ -399,6 +400,7 @@ Module Export RewritePass.
         ;flatten_bounded_associative
         ;unary_truncate
         ;slice0
+        ;reduce_width
         ;truncate_small
         ;combine_consts
         ;addoverflow_bit
@@ -2498,6 +2500,27 @@ Definition slice0 (d : dag) :=
   := "Merges (slice 0 s) into addZ,mulZ,negZ,shlZ,shrZ,andZ,orZ,xorZ".
 Global Instance slice0_ok : Ok slice0. Proof using Type. t. Qed.
 
+(* Low-bit extraction absorbs a wider arithmetic operation's truncation. *)
+Definition reduce_width (d : dag) :=
+  fun e => match e with
+  | ExprApp (slice 0 w, [ExprApp ((add wider | sub wider | neg wider | mul wider) as o, args)]) =>
+    if N.leb w wider then
+      ExprApp ((match o with
+                | add _ => add w | sub _ => sub w
+                | neg _ => neg w | mul _ => mul w
+                | _ => o
+                end), args)
+    else e
+  | _ => e
+  end.
+#[local] Instance describe_reduce_width : description_of Rewrite.reduce_width
+  := "Reduces arithmetic width beneath a low-bit slice".
+Global Instance reduce_width_ok : Ok reduce_width.
+Proof using Type.
+  t; rewrite ?Z.shiftr_0_r in *.
+  all: f_equal; Z.bitblast.
+Qed.
+
 (* Normalizes sub s [a; b] into add s [a; neg s [b]], matching PHOAS representation. *)
 Definition sub_to_add_neg (d : dag) :=
   fun e => match e with
@@ -4067,6 +4090,7 @@ Definition named_pass (name : RewritePass.rewrite_pass) : dag -> expr -> expr
      | RewritePass.slice_tower => slice_tower
      | RewritePass.sub_to_add_neg => sub_to_add_neg
      | RewritePass.truncate_small => truncate_small
+     | RewritePass.reduce_width => reduce_width
      | RewritePass.unary_truncate => unary_truncate
      | RewritePass.xor_same => xor_same
      end.
