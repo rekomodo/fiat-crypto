@@ -233,6 +233,7 @@ Inductive OpCode :=
 | vpmadd52luq (* Multiply low unsigned 52-bit values and accumulate low product *)
 | vpmuludq    (* Vector packed multiply unsigned dword to qword *)
 | vpsrlq      (* Vector packed shift right logical quadword *)
+| vpsraq      (* Vector packed shift right arithmetic quadword *)
 | vpsllq      (* Vector packed shift left logical quadword *)
 | vpshrdq     (* Vector packed shift right concatenated quadword *)
 | vpshldq     (* Vector packed shift left concatenated quadword *)
@@ -347,6 +348,7 @@ Definition accesssize_of_declaration (opc : OpCode) : option AccessSize :=
   | vpmadd52luq
   | vpmuludq
   | vpsrlq
+  | vpsraq
   | vpsllq
   | vpshrdq
   | vpshldq

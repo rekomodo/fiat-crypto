@@ -2762,6 +2762,10 @@ Qed.
   (Z.ones (Z.of_N s))).
   Proof. intros a b. cbn [interp_op]. reflexivity. Qed.
 
+  Lemma interprets_as_sar s : interprets_as_binop (sar s)
+      (fun a b => Z.land (Z.shiftr (Z.signed s a) b) (Z.ones (Z.of_N s))).
+  Proof. intros a b. cbn [interp_op]. reflexivity. Qed.
+
 End SymbolicVectorProofs.
 
 
@@ -2883,6 +2887,7 @@ Ltac step_shift_imm :=
     "Heval" result in
           let hop := lazymatch sop with
             | shr ?w => constr:(interprets_as_shr w)
+            | sar ?w => constr:(interprets_as_sar w)
             | shl ?w => constr:(interprets_as_shl w)
             end in
           destruct (vector_shift_imm_aux_R s _ ltac:(eassumption)
@@ -3259,6 +3264,11 @@ Proof using Type.
   				| _ => shelve end; shelve_unifiable.
     all: step_shift_imm; step_symex; cleanup; exists m0; unfold
   SemanticVector.DenoteVectorUnaryOp; rewrite Hv0; solve_R_subgoals.
+
+  (* vpsraq, immediate count *)
+  Unshelve. all: match goal with H : context[Syntax.vpsraq] |- _ => idtac | _ => shelve end; shelve_unifiable.
+  all: step_shift_imm; step_symex; cleanup; exists m0;
+    unfold SemanticVector.DenoteVectorUnaryOp; rewrite Hv0; solve_R_subgoals.
 
   (* vpshrdq *)
   Unshelve. all: match goal with H : context[Syntax.vpshrdq] |- _ => idtac | _ => shelve end; shelve_unifiable.

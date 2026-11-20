@@ -5079,6 +5079,14 @@ Definition SymexNormalInstruction {opts : symbolic_options_computed_opt} {descr:
 		result <- SymbolicVector.vector_shift_imm_aux v imm_idx (shr 64) 0 num_lanes 64%N zero;
 		SetOperand dst result
 
+  | vpsraq, [dst; src; (Syntax.const _ as imm)] =>
+    let num_lanes := N.to_nat (s / 64)%N in
+    v <- GetOperand src;
+    imm_idx <- GetOperand imm;
+    zero <- App (const 0, []);
+    result <- SymbolicVector.vector_shift_imm_aux v imm_idx (sar 64) 0 num_lanes 64%N zero;
+    SetOperand dst result
+
   | vpsllq, [dst; src; imm] => (* shift left logical each 64-bit lane *)
 		let num_lanes := N.to_nat (s / 64)%N in
 		v <- GetOperand src;
