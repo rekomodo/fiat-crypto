@@ -2521,6 +2521,17 @@ Proof using Type.
   all: f_equal; Z.bitblast.
 Qed.
 
+Lemma neg_mul_ones x w (Hw : (0 <= w)%Z) :
+  Z.land (-x) (Z.ones w) = Z.land (x * Z.ones w) (Z.ones w).
+Proof.
+  rewrite !Z.land_ones, Z.ones_equiv by lia.
+  replace (Z.pred (2^w)) with (2^w-1) by lia.
+  replace (x * (2^w-1)) with (x * 2^w + -x) by ring.
+  rewrite Z.add_mod, Z.mod_mul by (apply Z.pow_nonzero; lia).
+  rewrite Z.add_0_l, Z.mod_mod by (apply Z.pow_nonzero; lia).
+  reflexivity.
+Qed.
+
 (* Normalizes sub s [a; b] into add s [a; neg s [b]], matching PHOAS representation. *)
 Definition sub_to_add_neg (d : dag) :=
   fun e => match e with
@@ -3570,7 +3581,7 @@ Qed.
 
 (* o is like mul *)
 (* invariant: Forall2 (fun x '(y, z) => eval (o x i) matches eval (o y z)) input output *)
-Definition split_consts (d : dag) (o : op) (i : Z) : list expr -> list (expr * Z)
+Definition split_consts_base (d : dag) (o : op) (i : Z) : list expr -> list (expr * Z)
   := List.map
        (fun e
         => match e with
@@ -3600,6 +3611,19 @@ Definition split_consts (d : dag) (o : op) (i : Z) : list expr -> list (expr * Z
                 else (e, i)
            | _ => (e, i)
            end%bool).
+
+(* Reuse ordinary coefficient extraction inside a matching-width negation. *)
+Definition split_consts (d : dag) (o : op) (i : Z) : list expr -> list (expr * Z) :=
+  List.map (fun e =>
+    match o, e with
+    | mul w, ExprApp (neg w', [inner]) =>
+      if N.eqb w w' then
+        List.hd (e, i) (split_consts_base d o i
+          [flatten_associative d
+            (ExprApp (o, [inner; ExprApp (const (Z.ones (Z.of_N w)), [])]))])
+      else List.hd (e, i) (split_consts_base d o i [e])
+    | _, _ => List.hd (e, i) (split_consts_base d o i [e])
+    end).
 
 (* invariant: input is a permutation of concat (List.map (fun '(e, zs) => List.map (pair e) zs) output) *)
 Definition group_consts (d : dag) (ls : list (expr * Z)) : list (expr * list Z)
@@ -3649,18 +3673,21 @@ Definition cleanup_combine_consts (d : dag) : expr -> expr :=
     ExprApp (o, List.map simp_inside args)
                    | _ => e end.
 
-Definition combine_consts (d : dag) : expr -> expr := fun e => cleanup_combine_consts d (combine_consts_pre d e).
+(* Normalize arguments before collecting coefficients, including negations exposed
+   by width reduction. Clean the resulting expression afterward as usual. *)
+Definition combine_consts (d : dag) : expr -> expr :=
+  fun e => cleanup_combine_consts d (combine_consts_pre d (cleanup_combine_consts d e)).
 #[local] Instance describe_combine_consts : description_of Rewrite.combine_consts
   := "Rewrites expressions like (x + x * 5) into (x * 6)".
 
-Lemma split_consts_correct o i ls G d argsv
+Lemma split_consts_base_correct o i ls G d argsv
       (HGdok : gensym_dag_ok G d)
       (H : Forall2 (eval G d) ls argsv)
       (Hi : identity o = Some i)
-  : Forall2 (fun '(e, z) v => exists v', eval G d e v' /\ (interp_op G o [v'; z] = Some v \/ (z = i /\ (v = v' \/ interp_op G o [v'] = Some v)))) (split_consts d o i ls) argsv.
+  : Forall2 (fun '(e, z) v => exists v', eval G d e v' /\ (interp_op G o [v'; z] = Some v \/ (z = i /\ (v = v' \/ interp_op G o [v'] = Some v)))) (split_consts_base d o i ls) argsv.
 Proof.
   assert (eval G d (ExprApp (o, [])) i) by now econstructor; [ constructor | apply interp_op_nil_is_identity; assumption ].
-  cbv [split_consts].
+  cbv [split_consts_base].
   revert dependent argsv; intro argsv.
   revert argsv; induction ls as [|x xs IH], argsv as [|v argsv];
     try specialize (IH argsv); intros; cbn [List.map];
@@ -3719,6 +3746,43 @@ Proof.
                  end
                | erewrite <- interp_op_associative_app by eassumption ].
 Qed.
+
+Lemma split_consts_correct o i ls G d argsv
+      (HGdok : gensym_dag_ok G d)
+      (H : Forall2 (eval G d) ls argsv)
+      (Hi : identity o = Some i)
+  : Forall2 (fun '(e, z) v => exists v', eval G d e v' /\ (interp_op G o [v'; z] = Some v \/ (z = i /\ (v = v' \/ interp_op G o [v'] = Some v)))) (split_consts d o i ls) argsv.
+Proof.
+  unfold split_consts. induction H; cbn [List.map]; constructor; auto.
+  pose proof (split_consts_base_correct o i [x] G d [y] HGdok
+    ltac:(constructor; [assumption | constructor]) Hi) as Hbase.
+  destruct o; try solve [cbn; inversion Hbase; assumption].
+  destruct x as [iref | (opc & arglist)]; try solve [cbn; inversion Hbase; assumption].
+  destruct opc; try solve [cbn; inversion Hbase; assumption].
+  destruct arglist as [|inner remaining]; try solve [cbn; inversion Hbase; assumption].
+  destruct remaining as [|extra rest]; try solve [cbn; inversion Hbase; assumption].
+  cbn -[split_consts_base flatten_associative].
+  destruct (N.eqb_spec s s0); [subst s0 | inversion Hbase; assumption].
+  assert (Hmul : eval G d
+    (flatten_associative d
+      (ExprApp (mul s, [inner; ExprApp (const (Z.ones (Z.of_N s)), [])]))) y).
+  { apply flatten_associative_ok; [assumption |].
+    inversion H; subst.
+    inversion H3 as [|? value ? tail Hinner Hnil]; subst.
+    inversion Hnil; subst.
+    cbn [interp_op] in H5. inversion H5; subst.
+    eapply EApp with (args' := [value; Z.ones (Z.of_N s)]).
+    { constructor; [exact Hinner |].
+      constructor; [econstructor; [constructor | reflexivity] | constructor]. }
+    destruct s; cbn [interp_op fold_right]; rewrite ?Z.mul_1_r.
+    - change (Some (Z.land (value * (0 * 0)) 0) = Some (Z.land (-value) 0)). rewrite !Z.land_0_r. reflexivity.
+    - f_equal. symmetry. apply neg_mul_ones. lia.
+  }
+  pose proof (split_consts_base_correct (mul s) i _ G d [y] HGdok
+    ltac:(constructor; [exact Hmul | constructor]) Hi) as Hnew.
+  inversion Hnew; assumption.
+Qed.
+
 
 Lemma group_consts_Permutation (d : dag) ls
   : Permutation (List.concat (List.map (fun '(e, zs) => List.map (pair e) zs) (group_consts d ls))) ls.
@@ -4060,7 +4124,7 @@ Proof using Type.
 Qed.
 
 Global Instance combine_consts_Ok : Ok combine_consts.
-Proof. repeat step; apply cleanup_combine_consts_Ok, combine_consts_pre_Ok; assumption. Qed.
+Proof. repeat step; apply cleanup_combine_consts_Ok, combine_consts_pre_Ok, cleanup_combine_consts_Ok; assumption. Qed.
 
 (* M-x query-replace-regex RET \(| RewritePass\.\)\([^ ]*\) => _ RET \1\2 => \2 *)
 Definition named_pass (name : RewritePass.rewrite_pass) : dag -> expr -> expr
