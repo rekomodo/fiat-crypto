@@ -403,6 +403,8 @@ Module Export RewritePass.
         ;slice0
         ;reduce_width
         ;truncate_small
+        ;consts_commutative
+        ;drop_identity
         ;combine_consts
         ;mul_minus_one
         ;addoverflow_bit
@@ -3703,7 +3705,7 @@ Definition combine_consts_pre (d : dag) : expr -> expr :=
 
 Definition cleanup_combine_consts (d : dag) : expr -> expr :=
   let simp_outside := List.fold_left (fun e f => f e) [flatten_associative d] in
-  let simp_inside := List.fold_left (fun e f => f e) [constprop d;drop_identity d;unary_truncate d;slice0 d;reduce_width d;mul_minus_one d;truncate_small d] in
+  let simp_inside := List.fold_left (fun e f => f e) [constprop d;drop_identity d;unary_truncate d;slice0 d;reduce_width d;truncate_small d;consts_commutative d;drop_identity d;mul_minus_one d] in
   fun e => simp_outside match e with ExprApp (o, args)  =>
     ExprApp (o, List.map simp_inside args)
                    | _ => e end.
