@@ -339,6 +339,7 @@ Module Export RewritePass.
     | set_slice0_small
     | set_slice_set_slice
     | shift_to_mul
+    | shr_mul_pow2
     | slice0
     | slice01_addcarryZ
     | slice01_subborrowZ
@@ -390,6 +391,7 @@ Module Export RewritePass.
         ;set_slice0_small
         ;sub_to_add_neg
         ;shift_to_mul
+        ;shr_mul_pow2
         ;flatten_associative
         ;consts_commutative
         ;fold_consts_to_and
@@ -3504,6 +3506,45 @@ Definition shift_to_mul (d : dag) :=
 Global Instance shift_to_mul_ok : Ok shift_to_mul.
 Proof. t; cbn in *; rewrite ?Z.shiftl_mul_pow2, ?Z.land_0_r by lia; repeat (lia + f_equal). Qed.
 
+(* A truncated left shift followed by the same right shift keeps the low bits. *)
+Definition shr_mul_pow2 (d : dag) :=
+  fun e => match e with
+    | ExprApp (shr w,
+        [ExprApp (mul w', [x; ExprApp (const c, [])]); ExprApp (const k, [])])
+    | ExprApp (shr w,
+        [ExprApp (mul w', [ExprApp (const c, []); x]); ExprApp (const k, [])]) =>
+      if N.eqb w w' then
+        if (0 <=? k)%Z then
+          if (k <=? Z.of_N w)%Z then
+            if Z.eqb c (2^k) then ExprApp (slice 0 (w - Z.to_N k), [x]) else e
+          else e
+        else e
+      else e
+    | _ => e
+    end.
+#[local] Instance describe_shr_mul_pow2 : description_of Rewrite.shr_mul_pow2
+  := "Rewrites shr w (mul w x (2^k)) k to the low w-k bits of x".
+
+Lemma shr_mul_pow2_identity x w k (Hk : (0 <= k <= w)%Z) :
+  Z.land (Z.shiftr (Z.land (x * 2^k) (Z.ones w)) k) (Z.ones w) =
+  Z.land x (Z.ones (w-k)).
+Proof.
+  rewrite <- Z.shiftl_mul_pow2 by lia.
+  Z.bitblast.
+Qed.
+
+Global Instance shr_mul_pow2_ok : Ok shr_mul_pow2.
+Proof using Type.
+  t; cbn [fold_right] in *;
+    rewrite ?Z.mul_1_r, ?Z.shiftr_0_r in *.
+  all: rewrite ?N2Z.inj_sub by lia; rewrite ?Z2N.id by lia.
+  all: try reflexivity.
+  all: f_equal; symmetry.
+  all: first [apply shr_mul_pow2_identity; lia |
+    match goal with |- context[(2 ^ ?k * ?x)%Z] => rewrite (Z.mul_comm (2^k) x) end;
+    apply shr_mul_pow2_identity; lia].
+Qed.
+
 (* o is like mul *)
 (* invariant: Forall2 (fun x '(y, z) => eval (o x i) matches eval (o y z)) input output *)
 Definition split_consts (d : dag) (o : op) (i : Z) : list expr -> list (expr * Z)
@@ -4016,6 +4057,7 @@ Definition named_pass (name : RewritePass.rewrite_pass) : dag -> expr -> expr
      | RewritePass.set_slice0_small => set_slice0_small
      | RewritePass.set_slice_set_slice => set_slice_set_slice
      | RewritePass.shift_to_mul => shift_to_mul
+     | RewritePass.shr_mul_pow2 => shr_mul_pow2
      | RewritePass.slice0 => slice0
      | RewritePass.slice01_addcarryZ => slice01_addcarryZ
      | RewritePass.slice01_subborrowZ => slice01_subborrowZ
