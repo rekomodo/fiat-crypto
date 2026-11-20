@@ -340,6 +340,9 @@ Module Export RewritePass.
     | set_slice_set_slice
     | shift_to_mul
     | shr_mul_pow2
+    | shr_to_slice
+    | shrink_slice
+    | mul_input_slices
     | slice0
     | slice01_addcarryZ
     | slice01_subborrowZ
@@ -402,6 +405,9 @@ Module Export RewritePass.
         ;unary_truncate
         ;slice0
         ;reduce_width
+        ;mul_input_slices
+        ;shr_to_slice
+        ;shrink_slice
         ;truncate_small
         ;consts_commutative
         ;drop_identity
@@ -2525,6 +2531,100 @@ Proof using Type.
   all: f_equal; Z.bitblast.
 Qed.
 
+Lemma mul_slice_left x y w k (Hw : 0 <= w <= k) :
+ Z.land (Z.land x (Z.ones k) * y) (Z.ones w) = Z.land (x*y) (Z.ones w).
+Proof.
+ rewrite !Z.land_ones by lia.
+ rewrite <- Z.mul_mod_idemp_l by (apply Z.pow_nonzero;lia).
+ rewrite Z.mod_mod_divide.
+ - apply Z.mul_mod_idemp_l; apply Z.pow_nonzero;lia.
+ - exists (2^(k-w)). rewrite <- Z.pow_add_r by lia. f_equal;lia.
+Qed.
+
+Lemma mul_slice_right x y w k (Hw : 0 <= w <= k) :
+ Z.land (x * Z.land y (Z.ones k)) (Z.ones w) = Z.land (x*y) (Z.ones w).
+Proof.
+ rewrite (Z.mul_comm x (Z.land y (Z.ones k))), mul_slice_left by lia.
+ now rewrite Z.mul_comm.
+Qed.
+Definition mul_input_slices (d : dag) :=
+  fun e => match e with
+  | ExprApp (mul w, [ExprApp (slice 0 k, [x]); ExprApp (slice 0 l, [y])]) =>
+    if andb (w <=? k)%N (w <=? l)%N then ExprApp (mul w, [x;y]) else e
+  | ExprApp (mul w, [ExprApp (slice 0 k, [x]); y]) =>
+    if (w <=? k)%N then ExprApp (mul w, [x;y]) else e
+  | ExprApp (mul w, [x; ExprApp (slice 0 k, [y])]) =>
+    if (w <=? k)%N then ExprApp (mul w, [x;y]) else e
+  | _ => e end.
+#[local] Instance describe_mul_input_slices : description_of Rewrite.mul_input_slices
+  := "Removes redundant low-bit input slices under bounded multiplication".
+Global Instance mul_input_slices_ok : Ok mul_input_slices.
+Proof.
+  t; cbn [fold_right] in *; rewrite ?Z.mul_1_r, ?Z.shiftr_0_r in *.
+  all: repeat match goal with
+    | H : _ /\ _ |- _ => destruct H
+    | H : N.leb _ _ = true |- _ => apply N.leb_le in H
+    end.
+  all: f_equal.
+  all: rewrite ?Z.mul_0_r, ?Z.mul_0_l, ?Z.land_0_r.
+  all: repeat rewrite ?mul_slice_left, ?mul_slice_right by lia.
+  all: reflexivity.
+Qed.
+Definition shr_to_slice (d : dag) :=
+  fun e => match e with
+  | ExprApp (shr w, [x;ExprApp (const k,[])]) =>
+    if (0 <=? k)%Z then ExprApp (slice (Z.to_N k) w,[x]) else e
+  | _ => e end.
+#[local] Instance describe_shr_to_slice : description_of Rewrite.shr_to_slice
+  := "Rewrites constant nonnegative bounded right shifts as slices".
+Global Instance shr_to_slice_ok : Ok shr_to_slice.
+Proof. t; rewrite ?Z2N.id by lia; reflexivity. Qed.
+Definition shrink_slice (d : dag) :=
+ fun e => match e with
+ | ExprApp (slice lo w, [x]) =>
+   match bound_expr d x with
+   | Some b =>
+     let bits := Z.to_N (Z.log2 (ZRange.upper b) + 1) in
+     let k := (bits - lo)%N in
+     if andb (0 <=? ZRange.lower b)%Z (andb (lo <=? bits)%N (k <? w)%N)
+     then ExprApp (slice lo k,[x]) else e
+   | None => e end
+ | _ => e end.
+Lemma log2_width_bound x u (H : 0 <= x <= u) :
+  x < 2 ^ Z.of_N (Z.to_N (Z.log2 u + 1)).
+Proof.
+ rewrite Z2N.id by (pose proof (Z.log2_nonneg u); lia).
+ destruct (Z.eq_dec u 0); subst; [cbn;lia|].
+ pose proof (Z.log2_spec u ltac:(lia)); lia.
+Qed.
+Lemma shrink_slice_identity x lo k w
+ (Hlo : 0 <= lo) (Hk : 0 <= k) (Hw : k <= w)
+ (Hx : 0 <= x < 2^(lo+k)) :
+ Z.land (Z.shiftr x lo) (Z.ones k) = Z.land (Z.shiftr x lo) (Z.ones w).
+Proof.
+ assert (Hb : 0 <= Z.shiftr x lo < 2^k).
+ { rewrite Z.shiftr_div_pow2 by lia.
+   split; [apply Z.div_pos; [lia|apply Z.pow_pos_nonneg;lia]|].
+   apply Z.div_lt_upper_bound; [apply Z.pow_pos_nonneg;lia|].
+   rewrite <- Z.pow_add_r by lia. lia. }
+ rewrite !Z.land_ones by lia.
+ rewrite !Z.mod_small; try lia.
+ split; [lia|].
+ eapply Z.lt_le_trans; [exact (proj2 Hb)|]. apply Z.pow_le_mono_r;lia.
+Qed.
+#[local] Instance describe_shrink_slice : description_of Rewrite.shrink_slice
+  := "Shrinks slices using the upper bound of a nonnegative input".
+Global Instance shrink_slice_ok : Ok shrink_slice.
+Proof.
+ t.
+ all: f_equal; apply shrink_slice_identity; try lia.
+ all: split; [lia|].
+ all: rewrite N2Z.inj_sub by lia.
+ all: match goal with |- _ < 2 ^ (?a + (?b - ?a)) =>
+   replace (a + (b - a)) with b by lia end.
+ all: apply log2_width_bound; lia.
+Qed.
+
 Lemma neg_mul_ones x w (Hw : (0 <= w)%Z) :
   Z.land (-x) (Z.ones w) = Z.land (x * Z.ones w) (Z.ones w).
 Proof.
@@ -3705,7 +3805,7 @@ Definition combine_consts_pre (d : dag) : expr -> expr :=
 
 Definition cleanup_combine_consts (d : dag) : expr -> expr :=
   let simp_outside := List.fold_left (fun e f => f e) [flatten_associative d] in
-  let simp_inside := List.fold_left (fun e f => f e) [constprop d;drop_identity d;unary_truncate d;slice0 d;reduce_width d;truncate_small d;consts_commutative d;drop_identity d;mul_minus_one d] in
+  let simp_inside := List.fold_left (fun e f => f e) [constprop d;drop_identity d;unary_truncate d;slice0 d;reduce_width d;mul_input_slices d;shr_to_slice d;shrink_slice d;truncate_small d;consts_commutative d;drop_identity d;mul_minus_one d] in
   fun e => simp_outside match e with ExprApp (o, args)  =>
     ExprApp (o, List.map simp_inside args)
                    | _ => e end.
@@ -4182,6 +4282,9 @@ Definition named_pass (name : RewritePass.rewrite_pass) : dag -> expr -> expr
      | RewritePass.set_slice_set_slice => set_slice_set_slice
      | RewritePass.shift_to_mul => shift_to_mul
      | RewritePass.shr_mul_pow2 => shr_mul_pow2
+     | RewritePass.shr_to_slice => shr_to_slice
+     | RewritePass.shrink_slice => shrink_slice
+     | RewritePass.mul_input_slices => mul_input_slices
      | RewritePass.slice0 => slice0
      | RewritePass.slice01_addcarryZ => slice01_addcarryZ
      | RewritePass.slice01_subborrowZ => slice01_subborrowZ
