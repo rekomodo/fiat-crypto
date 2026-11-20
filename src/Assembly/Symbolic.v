@@ -351,6 +351,7 @@ Module Export RewritePass.
     | truncate_small
     | unary_truncate
     | reduce_width
+    | mul_minus_one
     | xor_same
   .
   Definition rewrite_pass_beq (x y : rewrite_pass) : bool := if rewrite_pass_eq_dec x y then true else false.
@@ -403,6 +404,7 @@ Module Export RewritePass.
         ;reduce_width
         ;truncate_small
         ;combine_consts
+        ;mul_minus_one
         ;addoverflow_bit
         ;addcarry_bit
         ;addcarry_small
@@ -2532,6 +2534,39 @@ Proof.
   reflexivity.
 Qed.
 
+Lemma mul_modular_minus_one x c w (Hw : (0 <= w)%Z)
+    (Hc : Z.land c (Z.ones w) = Z.ones w) :
+  Z.land (x*c) (Z.ones w) = Z.land (-x) (Z.ones w).
+Proof.
+  rewrite neg_mul_ones by lia.
+  rewrite !Z.land_ones in * by lia.
+  rewrite <- Hc.
+  rewrite Z.mul_mod_idemp_r by (apply Z.pow_nonzero; lia).
+  reflexivity.
+Qed.
+
+(* Keep negation as the canonical form, including after width reduction. *)
+Definition mul_minus_one (d : dag) :=
+  fun e => match e with
+  | ExprApp (mul w, [x; ExprApp (const c, [])])
+  | ExprApp (mul w, [ExprApp (const c, []); x]) =>
+    if Z.eqb (Z.land c (Z.ones (Z.of_N w))) (Z.ones (Z.of_N w))
+    then ExprApp (neg w, [x])
+    else e
+  | _ => e
+  end.
+#[local] Instance describe_mul_minus_one : description_of Rewrite.mul_minus_one
+  := "Rewrites multiplication by modular minus one to bounded negation".
+Global Instance mul_minus_one_ok : Ok mul_minus_one.
+Proof using Type.
+  t; cbn [fold_right] in *; rewrite ?Z.mul_1_r in *.
+  all: try solve [rewrite !Z.land_0_r; reflexivity].
+  all: f_equal; symmetry.
+  all: first [apply mul_modular_minus_one; (lia || assumption) |
+    match goal with |- context[(?c * ?x)%Z] => rewrite (Z.mul_comm c x) end;
+    apply mul_modular_minus_one; (lia || assumption)].
+Qed.
+
 (* Normalizes sub s [a; b] into add s [a; neg s [b]], matching PHOAS representation. *)
 Definition sub_to_add_neg (d : dag) :=
   fun e => match e with
@@ -3668,7 +3703,7 @@ Definition combine_consts_pre (d : dag) : expr -> expr :=
 
 Definition cleanup_combine_consts (d : dag) : expr -> expr :=
   let simp_outside := List.fold_left (fun e f => f e) [flatten_associative d] in
-  let simp_inside := List.fold_left (fun e f => f e) [constprop d;drop_identity d;unary_truncate d;slice0 d;reduce_width d;truncate_small d] in
+  let simp_inside := List.fold_left (fun e f => f e) [constprop d;drop_identity d;unary_truncate d;slice0 d;reduce_width d;mul_minus_one d;truncate_small d] in
   fun e => simp_outside match e with ExprApp (o, args)  =>
     ExprApp (o, List.map simp_inside args)
                    | _ => e end.
@@ -4154,6 +4189,7 @@ Definition named_pass (name : RewritePass.rewrite_pass) : dag -> expr -> expr
      | RewritePass.slice_tower => slice_tower
      | RewritePass.sub_to_add_neg => sub_to_add_neg
      | RewritePass.truncate_small => truncate_small
+     | RewritePass.mul_minus_one => mul_minus_one
      | RewritePass.reduce_width => reduce_width
      | RewritePass.unary_truncate => unary_truncate
      | RewritePass.xor_same => xor_same
