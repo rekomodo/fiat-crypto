@@ -2870,6 +2870,8 @@ Ltac step_vector_binop :=
     let hop := lazymatch op with
       | mul ?width => constr:(interprets_as_mul width)
       | add ?width => constr:(interprets_as_add width)
+      | and ?width => constr:(interprets_as_and width)
+      | xor ?width => constr:(interprets_as_xor width)
       end in
     destruct (vector_binop_aux_R s _ ltac:(eassumption)
       v1 v2 _ _ ltac:(eauto 99 with nocore) ltac:(eauto 99 with nocore)
@@ -3242,6 +3244,14 @@ Proof using Type.
   (* vpblendd *)
   Unshelve. all : match goal with H : context[Syntax.vpblendd] |- _ => idtac | _ => shelve end; shelve_unifiable.
   { step_blend. step_symex. cleanup. exists m0. solve_R_subgoals. }
+
+  (* vpternlogq: 0xb8 selects bits; 0xff broadcasts all ones. *)
+  Unshelve. all: match goal with H : context[Syntax.vpternlogq] |- _ => idtac | _ => shelve end; shelve_unifiable.
+  all: first
+    [ step_vector_binop; repeat step_symex;
+      step_vector_binop; repeat step_symex;
+      step_vector_binop; step_symex; cleanup; exists m0; solve_R_subgoals
+    | step_broadcast; step_symex; cleanup; exists m0; solve_R_subgoals ].
 
   (* vpmadd52huq *)
   Unshelve. all: match goal with H : context[Syntax.vpmadd52huq] |- _ => idtac | _ => shelve end; shelve_unifiable.

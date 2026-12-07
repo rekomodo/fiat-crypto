@@ -228,6 +228,7 @@ Inductive OpCode :=
 | vpandq
 | vporq
 | vpxorq
+| vpternlogq
 | vpaddd
 | vpsubd
 | vmovdqu   (* Vector move double quadword unaligned *)
@@ -343,6 +344,7 @@ Definition accesssize_of_declaration (opc : OpCode) : option AccessSize :=
   | vpandq
   | vporq
   | vpxorq
+  | vpternlogq
   | vpaddd
   | vpsubd
   | vmovdqu

@@ -357,6 +357,23 @@ Definition DenoteNormalInstruction (st : machine_state) (instr : NormalInstructi
     SemanticVector.DenoteVectorBinOp sa s st dst src1 src2 (fun a b => Z.land (Z.lor a b) (Z.ones 64)) (N.to_nat (N.div s 64)) 64
   | vpxorq, [dst; src1; src2] =>
     SemanticVector.DenoteVectorBinOp sa s st dst src1 src2 (fun a b => Z.land (Z.lxor a b) (Z.ones 64)) (N.to_nat (N.div s 64)) 64
+  | vpternlogq, [dst; src1; src2; const 184] =>
+    old_dst <- DenoteOperand sa s st dst;
+    v1 <- DenoteOperand sa s st src1;
+    v2 <- DenoteOperand sa s st src2;
+    let num_lanes := N.to_nat (N.div s 64) in
+    let difference := SemanticVector.vector_binop_aux old_dst v2
+      (fun a b => Z.land (Z.lxor a b) (Z.ones 64)) 0 num_lanes 64 in
+    let selected := SemanticVector.vector_binop_aux difference v1
+      (fun a b => Z.land (Z.land a b) (Z.ones 64)) 0 num_lanes 64 in
+    let result := SemanticVector.vector_binop_aux old_dst selected
+      (fun a b => Z.land (Z.lxor a b) (Z.ones 64)) 0 num_lanes 64 in
+    SetOperand sa s st dst result
+  | vpternlogq, [dst; _; _; const 255] =>
+    SetOperand sa s st dst
+      (SemanticVector.broadcast (Z.ones 64) (N.to_nat (N.div s 64)) 64)
+  (* TODO: Support other immediates; the corpus only needs 0xb8 and 0xff. *)
+  | vpternlogq, _ => None
   | vpbroadcastq, [dst; src] =>
     v <- DenoteOperand sa 64 st src;
     let v64 := Z.land v (Z.ones 64) in

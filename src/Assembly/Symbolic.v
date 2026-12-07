@@ -5019,6 +5019,23 @@ Definition SymexNormalInstruction {opts : symbolic_options_computed_opt} {descr:
       SymbolicVector.SymexVectorBinOp dst src1 src2 (or 64) 64
   | vpxorq, [dst; src1; src2] => (* packed bitwise XOR quadwords *)
       SymbolicVector.SymexVectorBinOp dst src1 src2 (xor 64) 64
+  | vpternlogq, [dst; src1; src2; Syntax.const 184%Z] =>
+    old_dst <- GetOperand dst;
+    v1 <- GetOperand src1;
+    v2 <- GetOperand src2;
+    let num_lanes := N.to_nat (s / 64)%N in
+    zero <- App (const 0, []);
+    difference <- SymbolicVector.vector_binop_aux old_dst v2 (xor 64) 0 num_lanes 64 zero;
+    selected <- SymbolicVector.vector_binop_aux difference v1 (and 64) 0 num_lanes 64 zero;
+    result <- SymbolicVector.vector_binop_aux old_dst selected (xor 64) 0 num_lanes 64 zero;
+    SetOperand dst result
+  | vpternlogq, [dst; _; _; Syntax.const 255%Z] =>
+    lane <- App (const (Z.ones 64), []);
+    zero <- App (const 0, []);
+    result <- SymbolicVector.broadcast_aux lane 0 (N.to_nat (s / 64)) 64 zero;
+    SetOperand dst result
+  (* TODO: Support other immediates; the corpus only needs 0xb8 and 0xff. *)
+  | vpternlogq, _ => err (error.unimplemented_instruction instr)
   (* 32-bit lane versions *)
   | vpaddd, [dst; src1; src2] => (* packed add doublewords *)
       SymbolicVector.SymexVectorBinOp dst src1 src2 (add 32) 32
